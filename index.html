@@ -3444,10 +3444,10 @@
 
           <!-- Avatar + 3-Column Stats -->
           <header class="flex items-center gap-6 md:gap-10">
-            <button type="button" id="user-profile-avatar-btn" class="w-20 h-20 md:w-28 md:h-28 rounded-full p-[3px] ${hasStories ? 'story-ring cursor-pointer' : 'bg-zinc-200 dark:bg-zinc-800'} shrink-0">
+            <button type="button" id="user-profile-avatar-btn" class="w-20 h-20 md:w-28 md:h-28 rounded-full p-[3px] ${hasStories ? 'story-ring' : 'bg-zinc-200 dark:bg-zinc-800'} shrink-0 select-none cursor-pointer active:scale-95 transition" aria-label="Profile Picture Options">
               ${u.avatar_url
-                ? `<img src="${u.avatar_url}" alt="${u.username}" class="w-full h-full rounded-full object-cover border-2 border-white dark:border-zinc-950" />`
-                : `<div class="w-full h-full rounded-full bg-zinc-100 dark:bg-zinc-900 border-2 border-white dark:border-zinc-950 flex items-center justify-center text-2xl font-bold text-zinc-600 dark:text-zinc-300">${(u.full_name || u.username || 'U').charAt(0).toUpperCase()}</div>`
+                ? `<img src="${u.avatar_url}" alt="${u.username}" class="w-full h-full rounded-full object-cover border-2 border-white dark:border-zinc-950 pointer-events-none" />`
+                : `<div class="w-full h-full rounded-full bg-zinc-100 dark:bg-zinc-900 border-2 border-white dark:border-zinc-950 flex items-center justify-center text-2xl font-bold text-zinc-600 dark:text-zinc-300 pointer-events-none">${(u.full_name || u.username || 'U').charAt(0).toUpperCase()}</div>`
               }
             </button>
             <div class="flex-1 grid grid-cols-3 text-center">
@@ -4028,55 +4028,41 @@
 
       const vpAvatarBtn = document.getElementById('user-profile-avatar-btn');
       if (vpAvatarBtn) {
-        let avatarHoldTimer = null;
-        let avatarWasLongPressed = false;
-        const startAvatarHold = () => {
-          avatarWasLongPressed = false;
-          clearTimeout(avatarHoldTimer);
-          avatarHoldTimer = setTimeout(() => {
-            const vp = state.viewedProfile;
-            if (!vp.user) return;
-            avatarWasLongPressed = true;
-            const ownProfile = (vp.user.id && vp.user.id === state.currentUser.supaUserId) ||
-              (vp.user.username && vp.user.username.toLowerCase() === (state.currentUser.username || '').toLowerCase());
-            const canViewStories = !vp.user.is_private || ownProfile || vp.followStatus === 'accepted';
-            openDpOptionsModal(vp.user, canViewStories ? (vp.stories || []) : []);
+        let vpHoldTimer = null;
+        let vpHeld = false;
+        const getVpCtx = () => {
+          const vp = state.viewedProfile;
+          const isMe = Boolean(vp.user && ((vp.user.id && vp.user.id === state.currentUser.supaUserId) || (vp.user.username || '').toLowerCase() === (state.currentUser.username || '').toLowerCase()));
+          const canSee = Boolean(vp.user && (!vp.user.is_private || isMe || vp.followStatus === 'accepted'));
+          return { user: vp.user, isMe, canSee, stories: vp.stories || [] };
+        };
+        const startVpHold = () => {
+          vpHeld = false;
+          clearTimeout(vpHoldTimer);
+          vpHoldTimer = setTimeout(() => {
+            vpHeld = true;
+            openDpOptionsModal(getVpCtx());
           }, 420);
         };
-        const cancelAvatarHold = () => clearTimeout(avatarHoldTimer);
-        vpAvatarBtn.addEventListener('touchstart', startAvatarHold, { passive: true });
-        vpAvatarBtn.addEventListener('touchend', cancelAvatarHold);
-        vpAvatarBtn.addEventListener('touchmove', cancelAvatarHold, { passive: true });
-        vpAvatarBtn.addEventListener('touchcancel', cancelAvatarHold);
-        vpAvatarBtn.addEventListener('mousedown', startAvatarHold);
-        vpAvatarBtn.addEventListener('mouseup', cancelAvatarHold);
-        vpAvatarBtn.addEventListener('mouseleave', cancelAvatarHold);
+        const cancelVpHold = () => clearTimeout(vpHoldTimer);
+        vpAvatarBtn.addEventListener('touchstart', startVpHold, { passive: true });
+        vpAvatarBtn.addEventListener('touchend', cancelVpHold);
+        vpAvatarBtn.addEventListener('touchmove', cancelVpHold, { passive: true });
+        vpAvatarBtn.addEventListener('touchcancel', cancelVpHold);
+        vpAvatarBtn.addEventListener('mousedown', startVpHold);
+        vpAvatarBtn.addEventListener('mouseup', cancelVpHold);
+        vpAvatarBtn.addEventListener('mouseleave', cancelVpHold);
         vpAvatarBtn.addEventListener('contextmenu', e => {
           e.preventDefault();
-          const vp = state.viewedProfile;
-          if (vp.user) {
-            const ownProfile = (vp.user.id && vp.user.id === state.currentUser.supaUserId) ||
-              (vp.user.username && vp.user.username.toLowerCase() === (state.currentUser.username || '').toLowerCase());
-            const canViewStories = !vp.user.is_private || ownProfile || vp.followStatus === 'accepted';
-            openDpOptionsModal(vp.user, canViewStories ? (vp.stories || []) : []);
-          }
-          avatarWasLongPressed = true;
+          openDpOptionsModal(getVpCtx());
         });
         vpAvatarBtn.addEventListener('click', e => {
-          if (avatarWasLongPressed) {
-            e.preventDefault();
-            avatarWasLongPressed = false;
-            return;
-          }
-          const vp = state.viewedProfile;
-          if (!vp.user) return;
-          const isMe = (vp.user.id && vp.user.id === state.currentUser.supaUserId) ||
-            (vp.user.username && vp.user.username.toLowerCase() === (state.currentUser.username || '').toLowerCase());
-          const canSee = !vp.user.is_private || isMe || vp.followStatus === 'accepted';
-          if (canSee && vp.stories && vp.stories.length) {
-            openStoryViewer(vp.stories, 0);
-          } else {
-            showDpImage(vp.user);
+          if (vpHeld) { e.preventDefault(); vpHeld = false; return; }
+          const ctx = getVpCtx();
+          if (ctx.canSee && ctx.stories.length) {
+            openStoryViewer(ctx.stories, 0);
+          } else if (ctx.user) {
+            openDpViewModal(ctx.user);
           }
         });
       }
@@ -4817,11 +4803,14 @@
       if (chatForm) {
         chatForm.addEventListener('submit', e => {
           e.preventDefault();
+          if (chatForm.dataset.sending === '1') return;
           const input = document.getElementById('chat-input');
           if (!input.value.trim()) return;
           const conv = state.conversations.find(c => c.id === state.activeConvId);
           if (!conv) return;
+          chatForm.dataset.sending = '1';
           const msgText = input.value.trim();
+          input.value = '';
           conv.messages.push({ id: 'm' + Date.now(), sender: state.currentUser.username, text: msgText, time: 'Just now', reaction: '' });
           conv.seen = 'Delivered';
           if (conv.isGroup) {
@@ -4985,8 +4974,8 @@
         });
         profileDpBtn.addEventListener('click', e => {
           if (dpHeld) { e.preventDefault(); dpHeld = false; return; }
-          const hasStory = state.stories.some(s => s.username === state.currentUser.username);
-          if (hasStory) openStoryModal(state.currentUser.username);
+          const myStories = state.stories.filter(s => (s.username || '').toLowerCase() === (state.currentUser.username || '').toLowerCase());
+          if (myStories.length) openStoryViewer(myStories, 0);
           else openDpOptionsModal();
         });
       }
@@ -8621,35 +8610,32 @@
       if (window.lucide) window.lucide.createIcons();
     }
 
-    // The options sheet can target either the signed-in user or another profile.
-    let dpOptionsTargetUser = null;
-    let dpOptionsTargetStories = [];
-    function openDpOptionsModal(user = state.currentUser, stories = []) {
-      dpOptionsTargetUser = user || state.currentUser;
-      dpOptionsTargetStories = Array.isArray(stories) ? stories : [];
-      const isOwnDp = dpOptionsTargetUser === state.currentUser ||
-        (dpOptionsTargetUser.username && dpOptionsTargetUser.username === state.currentUser.username);
-      const editOption = document.getElementById('dp-opt-edit');
-      if (editOption) editOption.classList.toggle('hidden', !isOwnDp);
+    let dpModalContext = null;
+    function getDefaultDpContext() {
+      const myStories = state.stories.filter(s => (s.username || '').toLowerCase() === (state.currentUser.username || '').toLowerCase());
+      return { user: state.currentUser, isMe: true, canSee: true, stories: myStories };
+    }
+    function openDpViewModal(targetUser) {
+      const u = targetUser || state.currentUser;
+      const avatarUrl = u.avatar_url || u.avatar || '';
+      const uname = u.username || 'User';
+      const displayName = u.full_name || u.fullName || uname;
+      const box = document.getElementById('dp-view-content');
+      box.innerHTML = avatarUrl
+        ? `<img src="${avatarUrl}" alt="${uname}" class="w-full h-full object-cover" />`
+        : `<span class="text-6xl font-bold text-white">${displayName.charAt(0).toUpperCase()}</span>`;
+      document.getElementById('dp-view-modal').classList.remove('hidden');
+      if (window.lucide) window.lucide.createIcons();
+    }
+    function openDpOptionsModal(ctx = null) {
+      dpModalContext = ctx || getDefaultDpContext();
+      const editBtn = document.getElementById('dp-opt-edit');
+      if (editBtn) editBtn.classList.toggle('hidden', !dpModalContext.isMe);
       document.getElementById('dp-options-modal').classList.remove('hidden');
       if (window.lucide) window.lucide.createIcons();
     }
     function closeDpOptionsModal() {
       document.getElementById('dp-options-modal').classList.add('hidden');
-      dpOptionsTargetUser = null;
-      dpOptionsTargetStories = [];
-    }
-    function showDpImage(user) {
-      const target = user || state.currentUser;
-      const avatar = target.avatar_url || target.avatar || '';
-      const username = target.username || 'User';
-      const fullName = target.full_name || target.fullName || username;
-      const box = document.getElementById('dp-view-content');
-      box.innerHTML = avatar
-        ? `<img src="${avatar}" alt="${username}" class="w-full h-full object-cover" />`
-        : `<span class="text-6xl font-bold text-white">${(fullName || username || 'U').charAt(0).toUpperCase()}</span>`;
-      document.getElementById('dp-view-modal').classList.remove('hidden');
-      if (window.lucide) window.lucide.createIcons();
     }
     document.getElementById('close-dp-options')?.addEventListener('click', closeDpOptionsModal);
     document.getElementById('dp-options-modal')?.addEventListener('click', e => {
@@ -8660,9 +8646,9 @@
       openEditProfileModal();
     });
     document.getElementById('dp-opt-view')?.addEventListener('click', () => {
-      const target = dpOptionsTargetUser || state.currentUser;
+      const ctx = dpModalContext || getDefaultDpContext();
       closeDpOptionsModal();
-      showDpImage(target);
+      openDpViewModal(ctx.user);
     });
     document.getElementById('close-dp-view')?.addEventListener('click', () => {
       document.getElementById('dp-view-modal').classList.add('hidden');
@@ -8671,18 +8657,19 @@
       if (e.target.id === 'dp-view-modal') document.getElementById('dp-view-modal').classList.add('hidden');
     });
     document.getElementById('dp-opt-story')?.addEventListener('click', () => {
-      const target = dpOptionsTargetUser || state.currentUser;
-      const targetStories = dpOptionsTargetStories.length
-        ? dpOptionsTargetStories
-        : state.stories.filter(st => (st.username || '').toLowerCase() === (target.username || '').toLowerCase());
-      const isOwnDp = target === state.currentUser || target.username === state.currentUser.username;
+      const ctx = dpModalContext || getDefaultDpContext();
       closeDpOptionsModal();
-      if (targetStories.length) {
-        if (isOwnDp) openStoryModal(target.username);
-        else openStoryViewer(targetStories, 0);
-      } else if (isOwnDp) {
-        showToast('No active story — opening Create Story');
-        openIgPlusScreen('story');
+      if (ctx.isMe) {
+        if (ctx.stories && ctx.stories.length) {
+          openStoryViewer(ctx.stories, 0);
+        } else {
+          showToast('No active story — opening Create Story');
+          openIgPlusScreen('story');
+        }
+      } else if (!ctx.canSee) {
+        showToast('This account is private');
+      } else if (ctx.stories && ctx.stories.length) {
+        openStoryViewer(ctx.stories, 0);
       } else {
         showToast('No active story');
       }
@@ -9521,10 +9508,13 @@
       }
     });
 
+    let isLoadingMyMessages = false;
     async function loadMyMessages() {
+      if (isLoadingMyMessages) return;
       const cfg = loadSupaConfig();
       const me = state.currentUser.username;
       if (!cfg.url.startsWith('https://') || !cfg.anonKey || !state.currentUser.supaToken || !me) return;
+      isLoadingMyMessages = true;
       try {
         const res = await fetch(`${cfg.url}/rest/v1/snapgram_messages?or=(sender_username.eq.${encodeURIComponent(me)},recipient_username.eq.${encodeURIComponent(me)})&order=created_at.asc`, {
           headers: { apikey: cfg.anonKey, Authorization: `Bearer ${state.currentUser.supaToken}` }
@@ -9535,14 +9525,54 @@
         const hiddenMap = getHiddenChatsMap();
         const deletedMap = getDeletedChatsMap();
         const deletedMsgIdsSet = getDeletedMsgIdsSet();
+        const prevReactionMap = {};
+        (state.conversations || []).forEach(c => {
+          (c.messages || []).forEach(pm => {
+            if (pm.id && pm.reaction) prevReactionMap[String(pm.id)] = pm.reaction;
+          });
+        });
         const convMap = {};
+        const seenMsgIds = new Set();
+        const seenGroupMsgKeys = new Set();
         getSavedGroupsList().forEach(g => {
-          convMap[g.id] = { ...g, isGroup: true, messages: g.messages || [] };
+          convMap[g.id] = { ...g, isGroup: true, messages: [] };
         });
         rows.forEach(m => {
+          if (seenMsgIds.has(String(m.id))) return;
+          seenMsgIds.add(String(m.id));
+          if (deletedMsgIdsSet.has(String(m.id))) return;
+          if (typeof m.text === 'string' && m.text.startsWith('__CALL__|')) {
+            handleIncomingCallSignalRow(m);
+            return;
+          }
+          if (typeof m.text === 'string' && m.text.startsWith('__GRP_INVITE__|')) {
+            return;
+          }
+          const msgTs = new Date(m.created_at).getTime();
+          if (typeof m.text === 'string' && m.text.startsWith('__GRP_MSG__|')) {
+            const gparts = m.text.split('|');
+            const gid = gparts[1];
+            const gname = gparts[2] || 'Group Chat';
+            const gmembers = (gparts[3] || '').split(',').filter(Boolean);
+            const gtxt = gparts.slice(4).join('|');
+            const gDedupKey = `${gid}|${(m.sender_username || '').toLowerCase()}|${Math.floor(msgTs / 10000)}|${gtxt}`;
+            if (seenGroupMsgKeys.has(gDedupKey)) return;
+            seenGroupMsgKeys.add(gDedupKey);
+            if (!convMap[gid]) {
+              convMap[gid] = { id: gid, isGroup: true, box: 'primary', title: gname, subtitle: `${gmembers.length} members`, avatar: '', members: gmembers, online: false, seen: '', messages: [] };
+              upsertLocalGroup(convMap[gid]);
+            }
+            convMap[gid].messages.push({
+              id: m.id,
+              sender: m.sender_username,
+              text: gtxt,
+              time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              reaction: prevReactionMap[String(m.id)] || ''
+            });
+            return;
+          }
           const peer = m.sender_username === me ? m.recipient_username : m.sender_username;
           const peerKey = (peer || '').toLowerCase();
-          const msgTs = new Date(m.created_at).getTime();
           if (deletedMap[peerKey] && msgTs <= deletedMap[peerKey]) return;
           if (!convMap[peer]) {
             convMap[peer] = {
@@ -9557,39 +9587,12 @@
               messages: []
             };
           }
-          if (deletedMsgIdsSet.has(String(m.id))) return;
-          if (typeof m.text === 'string' && m.text.startsWith('__CALL__|')) {
-            handleIncomingCallSignalRow(m);
-            return;
-          }
-          if (typeof m.text === 'string' && m.text.startsWith('__GRP_INVITE__|')) {
-            return;
-          }
-          if (typeof m.text === 'string' && m.text.startsWith('__GRP_MSG__|')) {
-            const gparts = m.text.split('|');
-            const gid = gparts[1];
-            const gname = gparts[2] || 'Group Chat';
-            const gmembers = (gparts[3] || '').split(',').filter(Boolean);
-            const gtxt = gparts.slice(4).join('|');
-            if (!convMap[gid]) {
-              convMap[gid] = { id: gid, isGroup: true, box: 'primary', title: gname, subtitle: `${gmembers.length} members`, avatar: '', members: gmembers, online: false, seen: '', messages: [] };
-              upsertLocalGroup(convMap[gid]);
-            }
-            convMap[gid].messages.push({
-              id: m.id,
-              sender: m.sender_username,
-              text: gtxt,
-              time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              reaction: ''
-            });
-            return;
-          }
           convMap[peer].messages.push({
             id: m.id,
             sender: m.sender_username,
             text: m.text,
             time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            reaction: ''
+            reaction: prevReactionMap[String(m.id)] || ''
           });
         });
         const lastSeenKey = 'snapgram_last_msg_seen_at_' + me.toLowerCase();
@@ -9620,7 +9623,9 @@
           const vnBarVisible = !document.getElementById('chat-voice-bar')?.classList.contains('hidden');
           if (!vnState.recorder && !vnBarVisible) render();
         }
-      } catch {}
+      } catch {} finally {
+        isLoadingMyMessages = false;
+      }
     }
 
     function getSavedGroupsList() {
@@ -9631,9 +9636,10 @@
     }
     function upsertLocalGroup(grp) {
       const list = getSavedGroupsList();
-      const idx = list.findIndex(g => g.id === grp.id);
-      if (idx >= 0) list[idx] = { ...list[idx], ...grp };
-      else list.unshift(grp);
+      const cleanGrp = { ...grp, messages: [] };
+      const idx = list.findIndex(g => g.id === cleanGrp.id);
+      if (idx >= 0) list[idx] = { ...list[idx], ...cleanGrp, messages: [] };
+      else list.unshift(cleanGrp);
       saveSavedGroupsList(list);
     }
 
